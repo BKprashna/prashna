@@ -1,0 +1,61 @@
+'use strict';
+// Audio/video calls and screen sharing: direct encrypted WebRTC between up to 6 people.
+window.Calls=(()=>{
+let C=null,H;const MAX=6,peers=()=>[...C.peers.values()];
+const sig=(to,p)=>H.rpc('signal',{c:C.chat,p_to:to,p:{call:C.id,...p}}).catch(()=>{});
+const all=p=>Promise.all(C.people.map(x=>sig(x.id,p)));
+const state=()=>({k:'state',video:!!C.cam,screen:!!C.scr});
+async function media(video){
+ if(!navigator.mediaDevices?.getUserMedia)throw Error('Calls need a secure (https) address and a modern browser.');
+ try{return await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:video?{facingMode:'user',width:{ideal:960}}:false})}
+ catch(e){throw Error(e.name==='NotAllowedError'?'Allow the microphone'+(video?' and camera':'')+' in your browser, then try again.':'No microphone'+(video?' or camera':'')+' was found.')}}
+const base=(id,chat,people,video)=>({id,chat,people,video,peers:new Map(),known:new Set(),cand:{},t0:0});
+function setLocal(s){C.mic=s.getAudioTracks()[0];C.cam=s.getVideoTracks()[0]||null;C.camS=C.cam?new MediaStream([C.cam]):null}
+const vtrack=()=>C.scr||C.cam||null;
+function peer(id){
+ let p=C.peers.get(id);if(p)return p;const pc=new RTCPeerConnection({iceServers:H.ice});
+ p={id,pc,stream:new MediaStream(),video:false,screen:false,q:[]};C.peers.set(id,p);
+ pc.onicecandidate=e=>e.candidate&&C&&sig(id,{k:'ice',c:e.candidate.toJSON()});
+ pc.ontrack=e=>{p.stream.addTrack(e.track);H.draw()};
+ pc.onconnectionstatechange=()=>{if(!C)return;const s=pc.connectionState;if(s==='connected'){clearTimeout(p.dead);C.t0||=Date.now();sig(id,state())}
+  if(s==='disconnected'||s==='failed'){clearTimeout(p.dead);p.dead=setTimeout(()=>drop(id),s==='failed'?4000:15000);if(s==='failed'&&H.me<id)offer(p,true)}H.draw()};
+ return p}
+async function offer(p,restart){try{await p.pc.setLocalDescription(await p.pc.createOffer({iceRestart:!!restart}));sig(p.id,{k:'sdp',d:p.pc.localDescription.toJSON()})}catch{}}
+// whoever has the smaller id makes the offer, so two people never offer at once
+function meet(id){if(C.peers.size>=MAX-1&&!C.peers.has(id))return;C.known.add(id);clearTimeout(C.ring);if(C.peers.has(id)||H.me>id)return;
+ const p=peer(id);p.pc.addTransceiver(C.mic,{direction:'sendrecv'});const v=p.pc.addTransceiver('video',{direction:'sendrecv'});if(vtrack())v.sender.replaceTrack(vtrack());offer(p)}
+function drop(id){if(!C)return;const p=C.peers.get(id);if(p){clearTimeout(p.dead);p.pc.close();C.peers.delete(id)}C.known.delete(id);if(!C.peers.size&&!C.known.size&&C.joined)finish('ended');else H.draw()}
+function finish(why,quiet){if(!C)return;const c=C;clearTimeout(c.ring);clearInterval(c.tone);peers().forEach(p=>{clearTimeout(p.dead);p.pc.close()});[c.mic,c.cam,c.scr].forEach(t=>t?.stop());C=null;
+ if(c.mine)H.log(c.chat,{video:c.video,secs:c.t0?Math.max(1,Math.round((Date.now()-c.t0)/1000)):0});H.draw();if(!quiet&&why)H.toast({declined:'Call declined',busy:'They are on another call',missed:'No answer',ended:'Call ended',missedIn:'Missed call'}[why]||why)}
+return{
+ init(h){H=h},get cur(){return C},
+ async start(chat,people,video){if(C)return H.toast('You are already on a call.');if(!people.length)return;if(people.length>MAX-1)return H.toast('Group calls work with up to 6 people.');
+  C=base(crypto.randomUUID(),chat,people,video);C.mine=C.joined=true;H.draw();const me=C;let s;
+  try{s=await media(video)}catch(e){C=null;H.draw();return H.toast(e.message)}
+  if(C!==me)return s.getTracks().forEach(t=>t.stop());setLocal(s);H.draw();
+  all({k:'ring',video});C.ring=setTimeout(()=>{if(C===me){all({k:'cancel'});finish('missed')}},40000)},
+ async accept(){const me=C;if(!me||me.joined)return;me.joined=true;clearTimeout(me.ring);H.draw();let s;try{s=await media(me.video)}catch(e){H.toast(e.message);all({k:'decline'});return finish('',1)}
+  if(C!==me)return s.getTracks().forEach(t=>t.stop());setLocal(s);H.draw();all({k:'join'});me.ring=setTimeout(()=>{if(C===me&&!me.peers.size&&!me.known.size)finish('ended')},15000)},
+ hang(){if(!C)return;all({k:C.joined?(C.mine&&!C.known.size?'cancel':'leave'):'decline'});finish('',1)},
+ mute(){if(C?.mic){C.mic.enabled=!C.mic.enabled;H.draw()}},
+ async camera(){const me=C;if(!me)return;if(me.cam){me.cam.stop();me.cam=me.camS=null}else{try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});if(C!==me)return s.getTracks().forEach(t=>t.stop());me.cam=s.getVideoTracks()[0];me.camS=s}catch{return H.toast('Allow the camera in your browser, then try again.')}}this.sync()},
+ async flip(){const me=C;if(!me?.cam)return;me.back=!me.back;me.cam.stop();try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:me.back?'environment':'user'}});if(C!==me)return s.getTracks().forEach(t=>t.stop());me.cam=s.getVideoTracks()[0];me.camS=s}catch{me.cam=me.camS=null}this.sync()},
+ canShare:()=>!!navigator.mediaDevices?.getDisplayMedia,
+ async share(){const me=C;if(!me)return;if(me.scr){me.scr.stop();me.scr=null}else{try{const s=await navigator.mediaDevices.getDisplayMedia({video:true});if(C!==me)return s.getTracks().forEach(t=>t.stop());me.scr=s.getVideoTracks()[0];me.scr.onended=()=>{if(C===me&&me.scr){me.scr=null;this.sync()}}}catch{return}}this.sync()},
+ sync(){peers().forEach(p=>{const t=p.pc.getTransceivers().find(t=>t.receiver.track.kind==='video');t?.sender.replaceTrack(vtrack()).catch(()=>{});sig(p.id,state())});H.draw()},
+ async on(e){const p=e.p,from=e.from;if(!p||typeof p.call!=='string')return;
+  if(p.k==='ring'){if(C){if(C.id!==p.call)H.rpc('signal',{c:e.chat,p_to:from,p:{call:p.call,k:'busy'}}).catch(()=>{});return}
+   const people=await H.people(e.chat);if(C||!people.length)return;C=base(p.call,e.chat,people,!!p.video);C.from=e.name;C.by=from;const me=C;C.ring=setTimeout(()=>{if(C===me)finish('missedIn')},42000);H.ring(e);return H.draw()}
+  if(!C||C.id!==p.call||C.chat!==e.chat)return;
+  if(p.k==='join'&&C.joined&&C.mic){sig(from,{k:'here'});meet(from)}
+  else if(p.k==='here'&&C.joined&&C.mic)meet(from);
+  else if(p.k==='leave'){if(!C.joined&&from===C.by)finish('missedIn');else drop(from)}
+  else if(p.k==='cancel'&&!C.joined)finish('missedIn');
+  else if((p.k==='decline'||p.k==='busy')&&C.mine&&C.people.length===1&&!C.known.size)finish(p.k==='busy'?'busy':'declined');
+  else if(p.k==='state'){const x=C.peers.get(from);if(x){x.video=!!p.video;x.screen=!!p.screen;H.draw()}}
+  else if(p.k==='sdp'&&C.joined&&C.mic){if(p.d.type==='offer'&&H.me<from)return;const x=peer(from),me=C;C.known.add(from);clearTimeout(C.ring);
+   try{await x.pc.setRemoteDescription(p.d);if(p.d.type==='offer'){for(const t of x.pc.getTransceivers()){t.direction='sendrecv';await t.sender.replaceTrack(t.receiver.track.kind==='audio'?me.mic:vtrack())}
+     await x.pc.setLocalDescription(await x.pc.createAnswer());sig(from,{k:'sdp',d:x.pc.localDescription.toJSON()})}
+    for(const c of x.q.splice(0).concat(me.cand[from]||[]))await x.pc.addIceCandidate(c).catch(()=>{});delete me.cand[from]}catch(err){console.warn('call',err)}}
+  else if(p.k==='ice'){const x=C.peers.get(from);if(!x)(C.cand[from]||=[]).push(p.c);else if(!x.pc.remoteDescription)x.q.push(p.c);else x.pc.addIceCandidate(p.c).catch(()=>{})}}
+}})();
