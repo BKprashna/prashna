@@ -299,7 +299,7 @@ function drawStory(){const S=$('story'),f=feed.find(x=>x.user.id===story?.id),s=
 // ---------- calls ----------
 const others=async c=>{const x=chat(c);if(x?.kind==='dm')return x.peer?[x.peer]:[];return (await rpc('chat_info',{c})).filter(p=>p.id!==uid())};
 async function ring(c,v){const l=await run(()=>others(c));if(Array.isArray(l))Calls.start(c,l,v)}
-let toneT;Calls.init({get me(){return uid()},ice:cfg.iceServers||[],rpc,toast,people:others,log:(c,m)=>queue(c,'call','',m),draw:()=>callUI(),ring(e){note(e.name||'Prashna',(e.p.video?'Video':'Audio')+' call','call')}});
+let toneT;Calls.init({get me(){return uid()},ice:cfg.iceServers||[],rpc,toast,people:others,log:(c,m)=>queue(c,'call','',m),draw:()=>callUI(),ring(e){note(e.name||'Prashna',(e.p.video?'Video':'Audio')+' call','call');document.activeElement?.blur()}});
 function callUI(){const c=Calls.cur,E=$('call');clearInterval(toneT);if(!c){E.hidden=true;E.innerHTML='';$('bar').hidden=true;delete E.dataset.k;return}
  const x=chat(c.chat)||{kind:'dm',peer:{name:c.from}},nm=look(x).name,ps=[...c.peers.values()],st=()=>c.t0?mmss((now()-c.t0)/1000):!c.joined?(c.video?'Video':'Audio')+' call from '+(c.from||nm):c.known.size?'Connecting…':'Ringing…';
  E.hidden=!!c.min;$('bar').hidden=!c.min;$('barStop').hidden=!c.scr;$('barT').textContent=(c.scr?'Sharing screen: ':'On call: ')+nm;
@@ -324,8 +324,23 @@ document.addEventListener('change',e=>{const k=e.target.dataset?.pv;if(k)run(asy
 let ty=0,st;document.addEventListener('input',e=>{if(e.target.id==='txt'){grow();if(ctx?.t!=='edit'){ls.set('draft-'+cur,e.target.value);if(now()-ty>3000&&e.target.value){ty=now();rpc('typing',{c:cur}).catch(()=>{})}}}
  if(e.target.id==='q'){q=e.target.value.trim();found=null;side();clearTimeout(st);if(q.length>1)st=setTimeout(async()=>{const s=q;try{const r=await rpc('search_messages',{q:s});if(q===s&&me){found=r;side()}}catch{}},350)}});
 document.addEventListener('keydown',e=>{if(e.target.id==='txt'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(hover:hover)').matches){e.preventDefault();e.target.form.requestSubmit()}if(e.key==='Escape'&&story)A.stX();else if(e.key==='Escape'&&ctx)A.ctxX()});
-let press;$('msgs').addEventListener('contextmenu',e=>{const m=e.target.closest('.m');if(m&&!e.target.closest('a')&&!getSelection().toString()){e.preventDefault();clearTimeout(press);if(!D.open)msgMenu(msgOf(m))}});
-$('msgs').addEventListener('touchstart',e=>{const m=e.target.closest('.m');clearTimeout(press);if(m)press=setTimeout(()=>{if(!D.open)msgMenu(msgOf(m))},500)},{passive:true});for(const t of['touchend','touchmove','touchcancel'])$('msgs').addEventListener(t,()=>clearTimeout(press),{passive:true});
+let press,held=false;$('msgs').addEventListener('contextmenu',e=>{const m=e.target.closest('.m');if(m&&!e.target.closest('a')&&!getSelection().toString()){e.preventDefault();clearTimeout(press);if(!D.open)msgMenu(msgOf(m))}});
+$('msgs').addEventListener('touchstart',e=>{const m=e.target.closest('.m');clearTimeout(press);held=false;if(m)press=setTimeout(()=>{if(!D.open){msgMenu(msgOf(m));held=D.open}},500)},{passive:true});$('msgs').addEventListener('touchend',e=>{if(held){held=false;if(e.cancelable)e.preventDefault()}},{passive:false});for(const t of['touchend','touchmove','touchcancel'])$('msgs').addEventListener(t,()=>clearTimeout(press),{passive:true});
+// keyboard: keep the newest messages in view. Tapping the message box goes to the last message; a reply keeps its place.
+let listH=0,toEnd=0,lift=0;const last=()=>{const b=$('msgs');b.scrollTop=b.scrollHeight};
+new ResizeObserver(()=>{const b=$('msgs'),h=b.clientHeight;if(h&&listH&&h!==listH){if(now()<toEnd)last();else if(h<listH){lift+=listH-h;b.scrollTop+=listH-h}else{const d=Math.min(lift,h-listH);lift=0;if(b.scrollHeight-b.scrollTop-h>2)b.scrollTop-=d}}listH=h}).observe($('msgs'));
+$('foot').addEventListener('focusin',e=>{if(e.target.id==='txt'&&!ctx&&!matchMedia('(hover:hover)').matches){toEnd=now()+1000;last()}});
+// iPhone lays the keyboard over the page instead of resizing it, so fit the app into the part still visible
+const vv=window.visualViewport,fit=()=>{if(vv.scale>1.05)return;const kb=document.activeElement?.id==='txt'&&innerHeight-vv.height>120;document.body.style.height=kb?vv.height+'px':'';document.body.classList.toggle('kb',kb);if(kb)scrollTo(0,0)};
+if(vv){for(const t of['resize','scroll'])vv.addEventListener(t,fit);document.addEventListener('focusin',fit)}
+// swipe a message to the right to reply (starts away from the screen edge, which phones use for "back")
+let sw=null;const swM=()=>$('msgs').querySelector(`.m[data-m="${sw.mid}"]`)||sw.el;
+const swEnd=ok=>{const s=sw;if(!s)return;const el=swM();sw=null;s.off.abort();el.style.transform='';el.classList.remove('sw','swOk');if(ok&&s.on&&s.dx>=60&&s.id===cur){const m=msgOf(el);if(m&&!m.deleted&&!m.wait){mm=m;A.reply()}}};
+const swMove=e=>{if(!sw)return;const t=e.touches[0],dx=t.clientX-sw.x,dy=Math.abs(t.clientY-sw.y);if(e.touches.length>1||D.open)return swEnd();if(!sw.on){if(dy>10||dx<-10)return swEnd();if(dx<12||dx<dy*1.5)return;sw.on=true}
+ const was=sw.dx>=60,ok=dx>=60,el=swM();sw.dx=dx;el.classList.add('sw');el.style.transform=`translateX(${Math.max(0,Math.min(dx,84))}px)`;el.classList.toggle('swOk',ok);if(ok&&!was)navigator.vibrate?.(12)};
+// listens on the touched element itself, so a swipe survives the message being redrawn
+$('msgs').addEventListener('touchstart',e=>{swEnd();const el=e.target.closest('.m'),c=chat(cur),m=el&&msgOf(el),t=e.touches[0];if(!m||m.deleted||m.wait||!c||!canPost(c)||e.touches.length>1||t.clientX<20||e.target.closest('audio,video'))return;
+ const off=new AbortController(),o={passive:true,signal:off.signal};sw={el,mid:m.id,off,id:cur,x:t.clientX,y:t.clientY,dx:0,on:false};e.target.addEventListener('touchmove',swMove,o);e.target.addEventListener('touchend',()=>swEnd(true),o);e.target.addEventListener('touchcancel',()=>swEnd(),o)},{passive:true});
 document.addEventListener('paste',e=>{if(e.target.id==='txt'&&e.clipboardData?.files.length){e.preventDefault();sendFiles(cur,[...e.clipboardData.files])}});
 $('room').addEventListener('dragover',e=>e.preventDefault());$('room').addEventListener('drop',e=>{e.preventDefault();const c=chat(cur);if(c&&canPost(c)&&e.dataTransfer.files.length)sendFiles(cur,[...e.dataTransfer.files])});
 document.addEventListener('visibilitychange',()=>{if(visible()&&me&&!$('app').hidden){rpc('touch').catch(()=>{});refresh();if(cur)fill(cur);flush()}else stash()});addEventListener('online',()=>{if(me&&!chan)boot();else if(me){refresh();if(cur)fill(cur);flush()}});addEventListener('pagehide',()=>{stash();if(Calls.cur)Calls.hang()});

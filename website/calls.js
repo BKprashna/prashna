@@ -46,7 +46,7 @@ return{
  async on(e){const p=e.p,from=e.from;if(!p||typeof p.call!=='string')return;
   if(p.k==='ring'){if(C){if(C.id===p.call)return;
    // both called each other at once: end both. Otherwise the caller just hears ringing and is never told about this call.
-   if(C.mine&&!C.known.size&&C.chat===e.chat)H.rpc('signal',{c:e.chat,p_to:from,p:{call:p.call,k:'busy'}}).catch(()=>{});else H.toast((e.name||'Someone')+' is calling you');return}
+   if(C.mine&&!C.known.size&&C.chat===e.chat&&C.people.length===1)H.rpc('signal',{c:e.chat,p_to:from,p:{call:p.call,k:'busy'}}).catch(()=>{});else H.toast((e.name||'Someone')+' is calling you');return}
    const people=await H.people(e.chat);if(C||!people.length)return;C=base(p.call,e.chat,people,!!p.video);C.from=e.name;C.by=from;const me=C;C.ring=setTimeout(()=>{if(C===me)finish('missedIn')},42000);H.ring(e);return H.draw()}
   if(!C||C.id!==p.call||C.chat!==e.chat)return;
   if(p.k==='join'&&C.joined&&C.mic){sig(from,{k:'here'});meet(from)}
