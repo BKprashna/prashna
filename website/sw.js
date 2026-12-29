@@ -1,4 +1,4 @@
-const V='prashna-3',F=['./','index.html','style.css','app.js','calls.js','supabase.js','config.js','manifest.json'];
+const V='prashna-4',F=['./','index.html','style.css','app.js','calls.js','supabase.js','config.js','manifest.json'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('prashna-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 // Only the app's own files are cached. Messages and media never go through here.
