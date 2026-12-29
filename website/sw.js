@@ -1,11 +1,11 @@
-const V='prashna-8',F=['./','index.html','style.css','app.js','calls.js','supabase.js','config.js','manifest.json'];
+const V='prashna-9',F=['./','index.html','style.css','app.js','calls.js','supabase.js','config.js','manifest.json','emoji.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('prashna-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()).then(()=>{old()})));
 // pages from before version 8 can't reload themselves: they don't answer, so load the new version for them.
 // Not awaited on purpose: the page can only load once this worker has finished starting.
 const old=async()=>{for(const c of await self.clients.matchAll({type:'window'})){const m=new MessageChannel(),ok=await new Promise(r=>{m.port1.onmessage=()=>r(true);setTimeout(()=>r(false),1500);c.postMessage({up:1},[m.port2])});if(!ok)await c.navigate(c.url).catch(()=>{})}};
 // Only the app's own files are cached. Messages and media never go through here.
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||!F.some(f=>new URL(f,self.registration.scope).pathname===u.pathname))return;
+self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||![...F,'times.ttf','times-bold.ttf'].some(f=>new URL(f,self.registration.scope).pathname===u.pathname))return;
  e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(c=>{const n=fetch(u.origin+u.pathname,{cache:'no-cache'}).then(r=>{if(r.ok){const k=r.clone();caches.open(V).then(x=>x.put(e.request,k))}return r});if(c){e.waitUntil(n.catch(()=>{}));return c}return n}))});
 self.window=self;try{importScripts('config.js')}catch{}
 // tells the server this phone has the message, so the sender gets two ticks even when Prashna is closed
