@@ -25,9 +25,9 @@ async function offer(p,restart){try{await p.pc.setLocalDescription(await p.pc.cr
 // whoever has the smaller id makes the offer, so two people never offer at once
 function meet(id){if(C.peers.size>=MAX-1&&!C.peers.has(id))return;C.known.add(id);clearTimeout(C.ring);if(C.peers.has(id)||H.me>id)return;
  const p=peer(id);p.pc.addTransceiver(C.mic,{direction:'sendrecv'});const v=p.pc.addTransceiver('video',{direction:'sendrecv'});if(vtrack())v.sender.replaceTrack(vtrack());offer(p)}
-function drop(id){if(!C)return;const p=C.peers.get(id);if(p){clearTimeout(p.dead);p.pc.close();C.peers.delete(id)}C.known.delete(id);if(!C.peers.size&&!C.known.size&&C.joined)finish('ended');else H.draw()}
+function drop(id){if(!C)return;const p=C.peers.get(id);if(p){clearTimeout(p.dead);p.pc.close();C.peers.delete(id)}C.known.delete(id);if(!C.peers.size&&!C.known.size&&C.joined)finish(C.t0?'ended':'noconn');else H.draw()}
 function finish(why,quiet){if(!C)return;const c=C;gone.add(c.id);clearTimeout(c.ring);clearInterval(c.again);clearInterval(c.tone);peers().forEach(p=>{clearTimeout(p.dead);p.pc.close()});[c.mic,c.cam,c.scr].forEach(t=>t?.stop());C=null;
- if(c.mine)H.log(c.chat,{video:c.video,secs:c.t0?Math.max(1,Math.round((Date.now()-c.t0)/1000)):0});H.draw();if(!quiet&&why)H.toast({declined:'Call declined',busy:'No answer. Try again.',missed:'No answer',ended:'Call ended',missedIn:'Missed call'}[why]||why)}
+ if(c.mine)H.log(c.chat,{video:c.video,secs:c.t0?Math.max(1,Math.round((Date.now()-c.t0)/1000)):0});H.draw();if(!quiet&&why)H.toast({declined:'Call declined',busy:'No answer. Try again.',missed:'No answer',noconn:'The call could not connect. Check the internet on both phones.',ended:'Call ended',missedIn:'Missed call'}[why]||why)}
 return{
  init(h){H=h},get cur(){return C},
  async start(chat,people,video){if(C)return H.toast('You are already on a call.');if(!people.length)return;if(people.length>MAX-1)return H.toast('Group calls work with up to 6 people.');
