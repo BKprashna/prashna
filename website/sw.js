@@ -1,4 +1,4 @@
-const V='prashna-10',F=['./','index.html','style.css','app.js','calls.js','supabase.js','config.js','manifest.json','emoji.js'];
+const V='prashna-11',F=['./','index.html','style.css','app.js','calls.js','supabase.js','config.js','manifest.json','emoji.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('prashna-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()).then(()=>{old()})));
 // pages from before version 8 can't reload themselves: they don't answer, so load the new version for them.
