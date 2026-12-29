@@ -46,9 +46,9 @@ return{
  init(h){H=h},get cur(){return C},
  async start(chat,people,video){if(C)return H.toast('You are already on a call.');if(!people.length)return;if(people.length>MAX-1)return H.toast('Group calls work with up to 6 people.');
   C=base(crypto.randomUUID(),chat,people,video);C.mine=C.joined=true;H.draw();const me=C;let s;
-  try{s=await media(video)}catch(e){C=null;H.draw();return H.toast(e.message)}
+  try{s=await media(video)}catch(e){if(C===me&&!me.mine)all({k:'decline'});C=null;H.draw();return H.toast(e.message)}
   if(C!==me)return s.getTracks().forEach(t=>t.stop());setLocal(s);H.draw();
-  all({k:'ring',video});C.ring=setTimeout(()=>{if(C===me){unring();finish('missed')}},40000);
+  if(!me.mine){all({k:'join'});return}all({k:'ring',video});C.ring=setTimeout(()=>{if(C===me){unring();finish('missed')}},40000);
   // keep ringing, so someone who opens Prashna from the alert still gets the call
   let n=0;C.again=setInterval(()=>{if(C!==me)return clearInterval(me.again);if(++n>9)return unring();waiting().forEach(x=>sig(x.id,{k:'ring',video,again:1}))},4000)},
  async accept(){const me=C;if(!me||me.joined)return;me.joined=true;clearTimeout(me.ring);H.draw();let s;try{s=await media(me.video)}catch(e){H.toast(e.message);all({k:'decline'});return finish('',1)}
@@ -63,8 +63,8 @@ return{
  sync(){peers().forEach(p=>{const t=p.pc.getTransceivers().find(t=>t.receiver.track.kind==='video');t?.sender.replaceTrack(vtrack()).then(tune).catch(()=>{});sig(p.id,state())});H.draw()},
  async on(e){const p=e.p,from=e.from;if(!p||typeof p.call!=='string')return;
   if(p.k==='ring'){if(gone.has(p.call))return;if(C){if(C.id===p.call||p.again)return;
-   // both called each other at once: end both. Otherwise the caller just hears ringing and is never told about this call.
-   if(C.mine&&!C.known.size&&C.chat===e.chat&&C.people.length===1)H.rpc('signal',{c:e.chat,p_to:from,p:{call:p.call,k:'busy'}}).catch(()=>{});else H.toast((e.name||'Someone')+' is calling you');return}
+   // both called each other at once: join them in one call (the one from the smaller id). Otherwise the caller just hears ringing and is never told about this call.
+   if(C.mine&&!C.known.size&&C.chat===e.chat&&C.people.length===1){if(H.me<from)return;const me=C;clearTimeout(me.ring);clearInterval(me.again);me.again=0;gone.add(me.id);me.id=p.call;me.mine=false;me.by=from;me.from=e.name;me.no.clear();me.ring=setTimeout(()=>{if(C===me&&!me.peers.size&&!me.known.size)finish('ended')},20000);if(me.mic)all({k:'join'});return H.draw()}else H.toast((e.name||'Someone')+' is calling you');return}
    const people=await H.people(e.chat);if(C||!people.length||gone.has(p.call))return;C=base(p.call,e.chat,people,!!p.video);C.from=e.name;C.by=from;const me=C;C.ring=setTimeout(()=>{if(C===me)finish('missedIn')},42000);H.ring(e);return H.draw()}
   if(p.k==='cancel'&&C?.id!==p.call)gone.add(p.call);
   if(!C||C.id!==p.call||C.chat!==e.chat)return;
