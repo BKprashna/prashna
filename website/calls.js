@@ -3,13 +3,14 @@
 window.Calls=(()=>{
 let C=null,H;const MAX=6,peers=()=>[...C.peers.values()];
 const sig=(to,p)=>H.rpc('signal',{c:C.chat,p_to:to,p:{call:C.id,...p}}).catch(()=>{});
+const gone=new Set();const waiting=()=>C.people.filter(x=>!C.known.has(x.id)&&!C.no.has(x.id)&&!C.peers.has(x.id)),unring=()=>{if(C?.mine&&C.again){clearInterval(C.again);C.again=0;waiting().forEach(x=>sig(x.id,{k:'cancel'}))}};
 const all=p=>Promise.all(C.people.map(x=>sig(x.id,p)));
 const state=()=>({k:'state',video:!!C.cam,screen:!!C.scr});
 async function media(video){
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Calls need a secure (https) address and a modern browser.');
  try{return await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:video?{facingMode:'user',width:{ideal:960}}:false})}
  catch(e){throw Error(e.name==='NotAllowedError'?'Allow the microphone'+(video?' and camera':'')+' in your browser, then try again.':'No microphone'+(video?' or camera':'')+' was found.')}}
-const base=(id,chat,people,video)=>({id,chat,people,video,peers:new Map(),known:new Set(),cand:{},t0:0});
+const base=(id,chat,people,video)=>({id,chat,people,video,peers:new Map(),known:new Set(),no:new Set(),cand:{},t0:0});
 function setLocal(s){C.mic=s.getAudioTracks()[0];C.cam=s.getVideoTracks()[0]||null;C.camS=C.cam?new MediaStream([C.cam]):null}
 const vtrack=()=>C.scr||C.cam||null;
 function peer(id){
@@ -25,7 +26,7 @@ async function offer(p,restart){try{await p.pc.setLocalDescription(await p.pc.cr
 function meet(id){if(C.peers.size>=MAX-1&&!C.peers.has(id))return;C.known.add(id);clearTimeout(C.ring);if(C.peers.has(id)||H.me>id)return;
  const p=peer(id);p.pc.addTransceiver(C.mic,{direction:'sendrecv'});const v=p.pc.addTransceiver('video',{direction:'sendrecv'});if(vtrack())v.sender.replaceTrack(vtrack());offer(p)}
 function drop(id){if(!C)return;const p=C.peers.get(id);if(p){clearTimeout(p.dead);p.pc.close();C.peers.delete(id)}C.known.delete(id);if(!C.peers.size&&!C.known.size&&C.joined)finish('ended');else H.draw()}
-function finish(why,quiet){if(!C)return;const c=C;clearTimeout(c.ring);clearInterval(c.tone);peers().forEach(p=>{clearTimeout(p.dead);p.pc.close()});[c.mic,c.cam,c.scr].forEach(t=>t?.stop());C=null;
+function finish(why,quiet){if(!C)return;const c=C;gone.add(c.id);clearTimeout(c.ring);clearInterval(c.again);clearInterval(c.tone);peers().forEach(p=>{clearTimeout(p.dead);p.pc.close()});[c.mic,c.cam,c.scr].forEach(t=>t?.stop());C=null;
  if(c.mine)H.log(c.chat,{video:c.video,secs:c.t0?Math.max(1,Math.round((Date.now()-c.t0)/1000)):0});H.draw();if(!quiet&&why)H.toast({declined:'Call declined',busy:'No answer. Try again.',missed:'No answer',ended:'Call ended',missedIn:'Missed call'}[why]||why)}
 return{
  init(h){H=h},get cur(){return C},
@@ -33,10 +34,12 @@ return{
   C=base(crypto.randomUUID(),chat,people,video);C.mine=C.joined=true;H.draw();const me=C;let s;
   try{s=await media(video)}catch(e){C=null;H.draw();return H.toast(e.message)}
   if(C!==me)return s.getTracks().forEach(t=>t.stop());setLocal(s);H.draw();
-  all({k:'ring',video});C.ring=setTimeout(()=>{if(C===me){all({k:'cancel'});finish('missed')}},40000)},
+  all({k:'ring',video});C.ring=setTimeout(()=>{if(C===me){unring();finish('missed')}},40000);
+  // keep ringing, so someone who opens Prashna from the alert still gets the call
+  let n=0;C.again=setInterval(()=>{if(C!==me)return clearInterval(me.again);if(++n>9)return unring();waiting().forEach(x=>sig(x.id,{k:'ring',video,again:1}))},4000)},
  async accept(){const me=C;if(!me||me.joined)return;me.joined=true;clearTimeout(me.ring);H.draw();let s;try{s=await media(me.video)}catch(e){H.toast(e.message);all({k:'decline'});return finish('',1)}
   if(C!==me)return s.getTracks().forEach(t=>t.stop());setLocal(s);H.draw();all({k:'join'});me.ring=setTimeout(()=>{if(C===me&&!me.peers.size&&!me.known.size)finish('ended')},15000)},
- hang(){if(!C)return;all({k:C.joined?(C.mine&&!C.known.size?'cancel':'leave'):'decline'});finish('',1)},
+ hang(){if(!C)return;const w=C.mine&&C.again;unring();if(!w||C.known.size)all({k:C.joined?(C.mine&&!C.known.size?'cancel':'leave'):'decline'});finish('',1)},
  mute(){if(C?.mic){C.mic.enabled=!C.mic.enabled;H.draw()}},
  async camera(){const me=C;if(!me)return;if(me.cam){me.cam.stop();me.cam=me.camS=null}else{try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});if(C!==me)return s.getTracks().forEach(t=>t.stop());me.cam=s.getVideoTracks()[0];me.camS=s}catch{return H.toast('Allow the camera in your browser, then try again.')}}this.sync()},
  async flip(){const me=C;if(!me?.cam)return;me.back=!me.back;me.cam.stop();try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:me.back?'environment':'user'}});if(C!==me)return s.getTracks().forEach(t=>t.stop());me.cam=s.getVideoTracks()[0];me.camS=s}catch{me.cam=me.camS=null}this.sync()},
@@ -44,11 +47,13 @@ return{
  async share(){const me=C;if(!me)return;if(me.scr){me.scr.stop();me.scr=null}else{try{const s=await navigator.mediaDevices.getDisplayMedia({video:true});if(C!==me)return s.getTracks().forEach(t=>t.stop());me.scr=s.getVideoTracks()[0];me.scr.onended=()=>{if(C===me&&me.scr){me.scr=null;this.sync()}}}catch{return}}this.sync()},
  sync(){peers().forEach(p=>{const t=p.pc.getTransceivers().find(t=>t.receiver.track.kind==='video');t?.sender.replaceTrack(vtrack()).catch(()=>{});sig(p.id,state())});H.draw()},
  async on(e){const p=e.p,from=e.from;if(!p||typeof p.call!=='string')return;
-  if(p.k==='ring'){if(C){if(C.id===p.call)return;
+  if(p.k==='ring'){if(gone.has(p.call))return;if(C){if(C.id===p.call||p.again)return;
    // both called each other at once: end both. Otherwise the caller just hears ringing and is never told about this call.
    if(C.mine&&!C.known.size&&C.chat===e.chat&&C.people.length===1)H.rpc('signal',{c:e.chat,p_to:from,p:{call:p.call,k:'busy'}}).catch(()=>{});else H.toast((e.name||'Someone')+' is calling you');return}
-   const people=await H.people(e.chat);if(C||!people.length)return;C=base(p.call,e.chat,people,!!p.video);C.from=e.name;C.by=from;const me=C;C.ring=setTimeout(()=>{if(C===me)finish('missedIn')},42000);H.ring(e);return H.draw()}
+   const people=await H.people(e.chat);if(C||!people.length||gone.has(p.call))return;C=base(p.call,e.chat,people,!!p.video);C.from=e.name;C.by=from;const me=C;C.ring=setTimeout(()=>{if(C===me)finish('missedIn')},42000);H.ring(e);return H.draw()}
+  if(p.k==='cancel'&&C?.id!==p.call)gone.add(p.call);
   if(!C||C.id!==p.call||C.chat!==e.chat)return;
+  if(p.k==='decline'||p.k==='busy')C.no.add(from);
   if(p.k==='join'&&C.joined&&C.mic){sig(from,{k:'here'});meet(from)}
   else if(p.k==='here'&&C.joined&&C.mic)meet(from);
   else if(p.k==='leave'){if(!C.joined&&from===C.by)finish('missedIn');else drop(from)}
