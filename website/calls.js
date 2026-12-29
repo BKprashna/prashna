@@ -26,7 +26,7 @@ function meet(id){if(C.peers.size>=MAX-1&&!C.peers.has(id))return;C.known.add(id
  const p=peer(id);p.pc.addTransceiver(C.mic,{direction:'sendrecv'});const v=p.pc.addTransceiver('video',{direction:'sendrecv'});if(vtrack())v.sender.replaceTrack(vtrack());offer(p)}
 function drop(id){if(!C)return;const p=C.peers.get(id);if(p){clearTimeout(p.dead);p.pc.close();C.peers.delete(id)}C.known.delete(id);if(!C.peers.size&&!C.known.size&&C.joined)finish('ended');else H.draw()}
 function finish(why,quiet){if(!C)return;const c=C;clearTimeout(c.ring);clearInterval(c.tone);peers().forEach(p=>{clearTimeout(p.dead);p.pc.close()});[c.mic,c.cam,c.scr].forEach(t=>t?.stop());C=null;
- if(c.mine)H.log(c.chat,{video:c.video,secs:c.t0?Math.max(1,Math.round((Date.now()-c.t0)/1000)):0});H.draw();if(!quiet&&why)H.toast({declined:'Call declined',busy:'They are on another call',missed:'No answer',ended:'Call ended',missedIn:'Missed call'}[why]||why)}
+ if(c.mine)H.log(c.chat,{video:c.video,secs:c.t0?Math.max(1,Math.round((Date.now()-c.t0)/1000)):0});H.draw();if(!quiet&&why)H.toast({declined:'Call declined',busy:'No answer. Try again.',missed:'No answer',ended:'Call ended',missedIn:'Missed call'}[why]||why)}
 return{
  init(h){H=h},get cur(){return C},
  async start(chat,people,video){if(C)return H.toast('You are already on a call.');if(!people.length)return;if(people.length>MAX-1)return H.toast('Group calls work with up to 6 people.');
@@ -44,7 +44,9 @@ return{
  async share(){const me=C;if(!me)return;if(me.scr){me.scr.stop();me.scr=null}else{try{const s=await navigator.mediaDevices.getDisplayMedia({video:true});if(C!==me)return s.getTracks().forEach(t=>t.stop());me.scr=s.getVideoTracks()[0];me.scr.onended=()=>{if(C===me&&me.scr){me.scr=null;this.sync()}}}catch{return}}this.sync()},
  sync(){peers().forEach(p=>{const t=p.pc.getTransceivers().find(t=>t.receiver.track.kind==='video');t?.sender.replaceTrack(vtrack()).catch(()=>{});sig(p.id,state())});H.draw()},
  async on(e){const p=e.p,from=e.from;if(!p||typeof p.call!=='string')return;
-  if(p.k==='ring'){if(C){if(C.id!==p.call)H.rpc('signal',{c:e.chat,p_to:from,p:{call:p.call,k:'busy'}}).catch(()=>{});return}
+  if(p.k==='ring'){if(C){if(C.id===p.call)return;
+   // both called each other at once: end both. Otherwise the caller just hears ringing and is never told about this call.
+   if(C.mine&&!C.known.size&&C.chat===e.chat)H.rpc('signal',{c:e.chat,p_to:from,p:{call:p.call,k:'busy'}}).catch(()=>{});else H.toast((e.name||'Someone')+' is calling you');return}
    const people=await H.people(e.chat);if(C||!people.length)return;C=base(p.call,e.chat,people,!!p.video);C.from=e.name;C.by=from;const me=C;C.ring=setTimeout(()=>{if(C===me)finish('missedIn')},42000);H.ring(e);return H.draw()}
   if(!C||C.id!==p.call||C.chat!==e.chat)return;
   if(p.k==='join'&&C.joined&&C.mic){sig(from,{k:'here'});meet(from)}
