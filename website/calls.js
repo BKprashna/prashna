@@ -49,7 +49,7 @@ return{
   try{s=await media(video)}catch(e){if(C===me&&!me.mine)all({k:'decline'});C=null;H.draw();return H.toast(e.message)}
   if(C!==me)return s.getTracks().forEach(t=>t.stop());setLocal(s);H.draw();
   if(!me.mine){all({k:'join'});return}all({k:'ring',video});C.ring=setTimeout(()=>{if(C===me){unring();finish('missed')}},40000);
-  // keep ringing, so someone who opens Prashna from the alert still gets the call
+  // keep ringing, so someone who opens Nestly from the alert still gets the call
   let n=0;C.again=setInterval(()=>{if(C!==me)return clearInterval(me.again);if(++n>9)return unring();waiting().forEach(x=>sig(x.id,{k:'ring',video,again:1}))},4000)},
  async accept(){const me=C;if(!me||me.joined)return;me.joined=true;clearTimeout(me.ring);H.draw();let s;try{s=await media(me.video)}catch(e){H.toast(e.message);all({k:'decline'});return finish('',1)}
   if(C!==me)return s.getTracks().forEach(t=>t.stop());setLocal(s);H.draw();all({k:'join'});me.ring=setTimeout(()=>{if(C===me&&!me.peers.size&&!me.known.size)finish('ended')},15000)},
